@@ -49,7 +49,7 @@ const BD=D.b.map(()=>[]),BC=D.b.map(()=>[]),BU=D.b.map(()=>[]),BP=D.b.map(()=>[]
 let S={tab:'battery',page:0,band:null},V,rowsShown=[],headersShown=[],currentDetail=null;const SIZE=20;
 $('#period').textContent=`日志范围 ${dt(D.q.start)} — ${dt(D.q.end)} · 北京时间`;
 $('#samplecount').textContent=`${ni(D.q.unique_rows)} 条去重观测 · ${D.customers.length} 个客户名称`;
-$('#customer').innerHTML='<option value="">跨越速运 · 全部客户</option>'+D.customers.map((x,i)=>`<option value="${i}">${esc(x)}</option>`).join('');
+$('#customer').innerHTML='<option value="">全部</option>'+D.customers.map((x,i)=>`<option value="${i}">${esc(x)}</option>`).join('');
 for(const id of ['from','to']){$('#'+id).min=date(D.q.start);$('#'+id).max=date(D.q.end)}$('#from').value=date(D.q.start);$('#to').value=date(D.q.end);
 function pick(){
  const a=$('#from').value||date(D.q.start),z=$('#to').value||date(D.q.end);if(a>z){$('#to').value=a;return pick()}
@@ -87,12 +87,12 @@ function chartSVG(series,{width=900,height=190,unitA='度',unitB='小时',primar
  series.forEach((r,j)=>{let[x,y]=pts[j];s+=`<circle cx="${x}" cy="${y}" r="3.3" fill="${secondary}" stroke="#101c2d" stroke-width="1.5"/><rect data-tip="${esc(r[0]+'|充入电量估算 '+n(r[1],2)+' 度|有效放电 '+n(r[2],2)+' 小时'+(r[3]?'|'+r[3]:''))}" x="${L+step*j}" y="${T}" width="${step}" height="${H}" fill="transparent"/>`});return s+'</svg>';
 }
 function drawTrend(){$('#dailychart').innerHTML=chartSVG(V.trend.map(([d,v])=>[d,v[0],v[1],`覆盖 ${ni(v[2])} 块 · 电量有效区间 ${v[3]?n(v[4]/v[3]*100,1):'—'}%`]),{width:Math.max(320,$('#dailychart').clientWidth-28),height:190})}
-const tabNames={battery:'电池总览',charge:'充电记录',daily:'每日使用',use:'使用记录'};
+const tabNames={battery:'电池总览',charge:'充电记录',daily:'区间使用',use:'使用记录'};
 function batteryRow(i){const b=D.b[i],ds=BD[i].filter(d=>d[1]>=V.a&&d[1]<=V.z),last=V.latest.get(i);let cc=V.charge.filter(r=>r[0]===i).length;return{i,days:ds.length,review:V.charge.filter(r=>r[0]===i&&r[10]).length,vals:[b[1],b[3],D.customers[b[4]],b[5],last?.[1],last&&last[2]?last[1]*last[2]/100:null,sum(ds,6)>0&&sum(ds,10)===0?null:sum(ds,9),sum(ds,8)/3600,cc,last?.[0]]}}
 function tableData(){
  let r=[],headers=[];
  if(S.tab==='battery'){headers=['电池号 / SAP编号','车辆 / 车型 / 电池参数','所属客户','设备历史工作小时','末次 SOC','末次剩余电量估算（度）','期间充入电量估算（度）','期间累计放电 / 有记录日均','充电片段','末次有效 SOC 时间'];r=[...V.ids].map(batteryRow).sort((a,b)=>b.vals[6]-a.vals[6])}
- if(S.tab==='daily'){headers=['日期','电池号 / 车辆号','所属客户','SOC 最低 / 最高','充入电量估算（度）','有效放电估算（小时）','实际工作小时','日志缺报'];r=V.daily.map(d=>({i:d[0],raw:d})).sort((a,b)=>b.raw[1].localeCompare(a.raw[1])||b.raw[8]-a.raw[8])}
+ if(S.tab==='daily'){headers=['统计区间','电池号 / 车辆号','所属客户','SOC 最低 / 最高','充入电量估算（度）','有效放电估算（小时）','实际工作小时','日志缺报'];const grouped=new Map();for(const d of V.daily){let g=grouped.get(d[0]);if(!g){g={i:d[0],raw:d.slice(),socMin:null,socMax:null,charge:0,energyValid:0,discharge:0,gaps:0};grouped.set(d[0],g)}if(d[3]!=null&&Number.isFinite(+d[3]))g.socMin=g.socMin==null?+d[3]:Math.min(g.socMin,+d[3]);if(d[4]!=null&&Number.isFinite(+d[4]))g.socMax=g.socMax==null?+d[4]:Math.max(g.socMax,+d[4]);if(d[10]>0){g.charge+=+d[9]||0;g.energyValid+=+d[10]||0}g.discharge+=+d[8]||0;g.gaps+=+d[11]||0}const rangeLabel=V.a===V.z?V.a:`${V.a} 至 ${V.z}`;r=[...grouped.values()].map(g=>{g.raw[1]=rangeLabel;g.raw[3]=g.socMin;g.raw[4]=g.socMax;g.raw[9]=g.charge;g.raw[10]=g.energyValid;g.raw[8]=g.discharge;g.raw[11]=g.gaps;return g}).sort((a,b)=>b.raw[8]-a.raw[8])}
  if(S.tab==='charge'||S.tab==='use'){headers=['电池号 / 车型 / 电池参数','所属客户','观测开始时间','观测结束时间','本段观测时长','SOC 起 / 止',S.tab==='charge'?'本段充入电量估算（度）':'本段负载放电估算（小时）','记录边界'];r=(S.tab==='charge'?V.charge:V.use).map(d=>({i:d[0],raw:d})).sort((a,b)=>b.raw[1]-a.raw[1])}
  return{r,headers};
 }
@@ -104,7 +104,7 @@ function rowCells(row){let b=D.b[row.i],v=row.vals,d=row.raw;
  return[battery,company,dt(d[1]),dt(d[2]),dur(d[2]-d[1]),`${fmtSoc(d[3])} / ${fmtSoc(d[4])}`,S.tab==='charge'&&d[10]?`<span class="badge warn" title="${esc(d[10])}">电量待核验</span><small>${esc(d[10])}</small>`:clipped?'<span class="badge warn">跨筛选边界</span>':S.tab==='charge'?(hasEnergy?n(d[5],2):'—'):hours(d[9]),`<span class="badge">${esc(d[8])}</span>${d[2]===d[1]?'<small>单条观测，未形成可计时区间</small>':''}`];
 }
 function renderTable(){const{r,headers}=tableData();rowsShown=r;headersShown=headers;S.page=Math.min(S.page,Math.max(0,Math.ceil(r.length/SIZE)-1));
- $('#tabs').innerHTML=Object.entries(tabNames).map(([k,v])=>`<button class="${S.tab===k?'active':''}" data-tab="${k}">${v} <small>${ni(k==='battery'?V.ids.size:k==='charge'?V.charge.length:k==='daily'?V.daily.length:V.use.length)}</small></button>`).join('');
+ $('#tabs').innerHTML=Object.entries(tabNames).map(([k,v])=>`<button class="${S.tab===k?'active':''}" data-tab="${k}">${v} <small>${ni(k==='battery'?V.ids.size:k==='charge'?V.charge.length:k==='daily'?new Set(V.daily.map(d=>d[0])).size:V.use.length)}</small></button>`).join('');
  $('#thead').innerHTML='<tr>'+headers.map(h=>`<th>${h}</th>`).join('')+'</tr>';
  $('#tbody').innerHTML=r.length?r.slice(S.page*SIZE,(S.page+1)*SIZE).map(row=>`<tr tabindex="0" role="button" data-bi="${row.i}" aria-label="查看电池 ${esc(D.b[row.i][1])} 明细">${rowCells(row).map(c=>`<td>${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}" class="empty">没有符合条件的记录，请调整日期或关键词。</td></tr>`;
  $('#pagecount').textContent=`${r.length?S.page+1:0} / ${Math.ceil(r.length/SIZE)} 页`;$('#prev').disabled=S.page===0;$('#next').disabled=(S.page+1)*SIZE>=r.length;
@@ -153,10 +153,10 @@ rowCells=function(row){
  if(S.tab!=='battery')return baseRowCells(row);
  const i=row.i,b=D.b[i],v=row.vals,cs=V.charge.filter(r=>r[0]===i),us=V.use.filter(r=>r[0]===i),latest=r=>r.reduce((a,b)=>!a||b[2]>a[2]?b:a,null),c=latest(cs),u=latest(us);
  const times=r=>r?`<span title="${esc(dt(r[1])+' 至 '+dt(r[2]))}">${compactTime(r[1])} →</span><br>${compactTime(r[2])}<small>观测 ${dur(r[2]-r[1])}</small>`:'—';
- return[`<strong>${esc(b[1])}</strong><small>SAP ${esc(b[2])}</small>`,`${esc(b[3])}<small>${esc(b[5])}</small><small>${esc(params(b))}</small>`,esc(D.customers[b[4]]),deviceRuntimeLabel(i)+'<small>设备累计读数</small>',`<strong>${fmtSoc(v[4])}</strong><small>剩余 ${n(v[5],2)} 度（估算）</small>`,times(c),n(v[6],2)+(row.review?`<small class="amber">${row.review} 段电量待核验，已排除</small>`:''),`<strong>${n(v[7]/row.days,2)} h/日</strong><small>期间累计 ${n(v[7],2)}h / ${row.days} 个有记录日</small>`,times(u),`${v[9]?dt(v[9]):'—'}<small>充电 ${ni(cs.length)} 段 · 使用 ${ni(us.length)} 段</small>`];
+ return[`<strong>${esc(b[1])}</strong><small>SAP ${esc(b[2])}</small>`,`${esc(b[3])}<small>${esc(b[5])}</small><small>${esc(params(b))}</small>`,esc(D.customers[b[4]]),deviceRuntimeLabel(i)+'<small>设备累计读数</small>',`<strong>${fmtSoc(v[4])}</strong><small>剩余 ${n(v[5],2)} 度（估算）</small>`,`${V.a===V.z?V.a:`${V.a} 至 ${V.z}`}<small>充电 ${ni(cs.length)} 段</small>`,n(v[6],2)+(row.review?`<small class="amber">${row.review} 段电量待核验，已排除</small>`:''),`<strong>${n(v[7],2)} 小时</strong><small>${V.a===V.z?V.a:`${V.a} 至 ${V.z}`} 累计${row.days?` · 日均 ${n(v[7]/row.days,2)} h/日`:''}</small>`,`${V.a===V.z?V.a:`${V.a} 至 ${V.z}`}<small>使用 ${ni(us.length)} 段 · 负载放电 ${n(v[7],2)} 小时</small>`,`${v[9]?dt(v[9]):'—'}<small>充电 ${ni(cs.length)} 段 · 使用 ${ni(us.length)} 段</small>`];
 };
 const baseTableData=tableData;
-tableData=function(){let result=baseTableData();if(S.tab==='battery')result.headers=['电池号 / SAP编号','车辆 / 车型 / 电池参数','所属客户','设备历史工作小时','末次电量（SOC / 度）','最近充电：开始 / 结束 / 时长','期间充入电量估算（度）','每日负载放电估算','最近使用：开始 / 结束','末次有效 SOC 上报 / 记录'];return result};
+tableData=function(){let result=baseTableData();if(S.tab==='battery')result.headers=['电池号 / SAP编号','车辆 / 车型 / 电池参数','所属客户','设备历史工作小时','末次电量（SOC / 度）','所选区间充电','期间充入电量估算（度）','期间负载放电估算','所选区间使用','末次有效 SOC 上报 / 记录'];return result};
 function recordCard(r,kind){
  if(!r)return'<p class="scope-note">所选日期没有可展示的记录。</p>';
  const b=D.b[r[0]],charge=kind==='charge';
